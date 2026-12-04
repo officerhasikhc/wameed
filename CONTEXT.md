@@ -34,7 +34,47 @@ _Avoid_: upload, download
 **Transfer Status**:
 The frame stream a receiving peer sends back during a transfer:
 `ready` (with resume offset), `progress`, `saving`, `saved`, `error`.
+Not the same thing as the Transfer State the user sees.
 _Avoid_: ack (for the whole frame; "ack" is fine for the concept of acknowledging)
+
+**Transfer State**:
+The stage a Transfer is in, the same in both directions and shown alike on
+both peers: Waiting, Transferring, Interrupted, Verifying, then one **outcome**:
+Completed, Cancelled or Failed. Nothing follows an outcome. There is no
+user-driven pause.
+_Avoid_: status (that is the wire frame stream), paused
+
+**Interrupted**:
+A Transfer stopped by a cause that passes on its own: the network dropped, the
+peer app closed, the phone slept, Android stopped the work. It keeps its
+partial file and resumes by itself. Not an outcome, so it never reaches history.
+_Avoid_: paused, stalled, failed
+
+**Cancel**:
+A user's decision, on either peer, that they do not want this Transfer. Final
+at once on the side that chose it; the other peer stops as soon as it can be
+told and shows who cancelled. The partial file is removed on both peers, so
+sending the same file again starts from zero. Arrives quietly: nothing
+freezes, nothing lingers.
+_Avoid_: stop, abort, pause
+
+**Failed**:
+The outcome for a cause that will not pass on its own and needs the user:
+storage full, no write permission, the source file gone or changed, the
+integrity check failed, the peer too old to talk to. Also reached when
+automatic resume gives up. The partial file stays so a retry continues, except
+after a failed integrity check.
+_Avoid_: error (for the outcome)
+
+**Completed**:
+The outcome once the receiving peer has verified the content, not only the
+size. The only outcome that announces "file arrived".
+_Avoid_: saved, done, sent
+
+**Confirmed Bytes**:
+The bytes the receiving peer confirms it wrote to disk. The only source of the
+progress number, identical on both peers.
+_Avoid_: sent bytes, estimated progress
 
 **Discovery**:
 How peers find each other on the LAN: UDP broadcast pings answered by pongs or
