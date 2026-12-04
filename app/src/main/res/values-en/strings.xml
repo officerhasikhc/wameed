@@ -122,6 +122,7 @@
     <string name="status_saving_on_pc">Sending&#8230;</string>
     <string name="status_waiting_for_pc_buffer">Sending&#8230;</string>
     <string name="error_save_failed">Save failed on PC</string>
+    <string name="error_pc_not_ready">The PC didn\'t confirm it\'s ready to receive.\nUpdate Wameed on the PC, then send again.</string>
     <string name="status_sent">Sent</string>
     <string name="error_connect_failed">Could not connect to PC. Make sure Wameed is running on the PC.</string>
     <string name="error_socket_timeout">Connection timed out. Weak network or PC not responding.</string>

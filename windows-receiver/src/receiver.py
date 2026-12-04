@@ -40,7 +40,13 @@ import requests
 import websockets
 from websockets.server import serve
 import subprocess
-from transfer_utils import SendBackpressure, TransferAckState, parse_dropped_paths
+from transfer_utils import (
+    SendBackpressure,
+    TransferAckState,
+    parse_dropped_paths,
+    partial_path,
+    prepare_resume,
+)
 import protocol
 
 try:
@@ -3939,8 +3945,10 @@ async def handle_client(websocket, path=None):
                     display_mode = data.get("display_mode")
                     save_dir = state["save_dir"]
                     os.makedirs(save_dir, exist_ok=True)
-                    filepath = _ensure_unique_path(os.path.join(save_dir, filename))
-                    part_path = f"{filepath}.part"
+                    # الملف الجزئي مفتاحه معرّف النقل لا الاسم: ملف آخر بالاسم نفسه
+                    # لا يُلحق ببقايا ملف لا يخصه (حادثة 2026-12-03).
+                    part_path = partial_path(save_dir, transfer_id)
+                    os.makedirs(os.path.dirname(part_path), exist_ok=True)
 
                     logger.info(f"بدء استقبال ملف: {filename} ({fsize} bytes) | عدد الأجزاء: {chunks} | transfer={transfer_id}")
                     start_time = time.time()
@@ -3951,16 +3959,7 @@ async def handle_client(websocket, path=None):
                         if fsize > 0 and free_bytes < fsize + 64 * 1024 * 1024:
                             raise OSError("disk_full")
 
-                        resume_offset = 0
-                        if os.path.exists(part_path):
-                            resume_offset = os.path.getsize(part_path)
-                            if fsize > 0 and resume_offset > fsize:
-                                resume_offset = 0
-                            if resume_offset == 0:
-                                try:
-                                    os.remove(part_path)
-                                except Exception:
-                                    pass
+                        resume_offset = prepare_resume(part_path, fsize, chunk_size)
 
                         await _send_transfer_status(
                             websocket,
@@ -4012,6 +4011,7 @@ async def handle_client(websocket, path=None):
                             received_bytes=received,
                             total_chunks=chunks,
                         )
+                        filepath = _ensure_unique_path(os.path.join(save_dir, filename))
                         os.replace(part_path, filepath)
 
                         elapsed = time.time() - start_time

@@ -516,7 +516,7 @@ class WameedSender(private val context: Context) {
                         }
                         callback.onError(msg)
                     }
-                    responseQueue.put(JSONObject().apply { put("status", "ws_failure") })
+                    responseQueue.put(JSONObject().apply { put("status", ReadyHandshake.CONNECTION_LOST) })
                 }
             })
 
@@ -546,7 +546,7 @@ class WameedSender(private val context: Context) {
                             }
                             return@Thread
                         }
-                        "ws_failure" -> {
+                        ReadyHandshake.CONNECTION_LOST -> {
                             WameedLogger.e(TAG, "فشل الاتصال أثناء انتظار الاقتران")
                             return@Thread
                         }
@@ -641,26 +641,39 @@ class WameedSender(private val context: Context) {
                     currentWebSocket?.send(meta.toString())
                     bumpWatchdog()
 
+                    // لا بايت قبل ready: موضع الاستئناف يحدده الكمبيوتر وحده
+                    // (حادثة 2026-12-03 — كان الانتظار 750ms ثم البدء من الصفر).
                     var resumeOffset = 0L
-                    val readyResp = responseQueue.poll(750, TimeUnit.MILLISECONDS)
-                    if (readyResp != null) {
-                        when (readyResp.optString("status")) {
-                            WameedProtocol.STATUS_READY -> {
-                                resumeOffset = readyResp.optLong("offset", 0L).coerceIn(0L, fileSize)
-                                peerReceivedBytes.set(resumeOffset)
-                                if (resumeOffset > 0L) {
-                                    Log.i(TAG, "استئناف إرسال $filename من $resumeOffset bytes")
-                                    currentBytesDone.set(resumeOffset)
-                                    callback.onProgress(((resumeOffset * 100) / fileSize).toInt())
-                                }
+                    when (val ready = ReadyHandshake.await(responseQueue, transferId, fileSize)) {
+                        is ReadyOutcome.Ready -> {
+                            resumeOffset = ready.offset
+                            peerReceivedBytes.set(resumeOffset)
+                            if (resumeOffset > 0L) {
+                                Log.i(TAG, "استئناف إرسال $filename من $resumeOffset bytes")
+                                currentBytesDone.set(resumeOffset)
+                                callback.onProgress(((resumeOffset * 100) / fileSize).toInt())
                             }
-                            WameedProtocol.STATUS_ERROR -> {
-                                WameedLogger.e(TAG, "الكمبيوتر رفض استقبال الملف: ${readyResp.optString("message")}")
-                                callback.onError(readyResp.optString("message", context.getString(R.string.error_save_failed)))
-                                finishedFlag.set(true)
-                                break
-                            }
-                            else -> responseQueue.offer(readyResp)
+                        }
+                        is ReadyOutcome.Rejected -> {
+                            WameedLogger.e(TAG, "الكمبيوتر رفض استقبال الملف: ${ready.message}")
+                            callback.onError(ready.message.ifBlank { context.getString(R.string.error_save_failed) })
+                            finishedFlag.set(true)
+                            tempFile?.delete()
+                            break
+                        }
+                        ReadyOutcome.ConnectionLost -> {
+                            // onFailure أبلغ المستخدم بالخطأ قبل وصول العلامة إلى الطابور
+                            WameedLogger.e(TAG, "انقطع الاتصال قبل أن يؤكد الكمبيوتر جاهزيته: $filename")
+                            finishedFlag.set(true)
+                            tempFile?.delete()
+                            break
+                        }
+                        ReadyOutcome.TimedOut -> {
+                            WameedLogger.e(TAG, "لم تصل ready خلال ${ReadyHandshake.READY_TIMEOUT_MS}ms؛ لن نخمّن موضع الاستئناف: $filename")
+                            callback.onError(context.getString(R.string.error_pc_not_ready))
+                            finishedFlag.set(true)
+                            tempFile?.delete()
+                            break
                         }
                     }
 
@@ -863,7 +876,7 @@ class WameedSender(private val context: Context) {
                             callback.onError(resp.optString("message", context.getString(R.string.error_save_failed)))
                             finishedFlag.set(true)
                             break
-                        } else if (status == "ws_failure") {
+                        } else if (status == ReadyHandshake.CONNECTION_LOST) {
                             WameedLogger.e(TAG, "انقطع الاتصال قبل تأكيد حفظ الملف $filename")
                             callback.onError(context.getString(R.string.error_timeout_pc_no_response))
                             finishedFlag.set(true)

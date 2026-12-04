@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 import unittest
 
 
@@ -12,7 +13,68 @@ from transfer_utils import (  # noqa: E402
     SendBackpressure,
     TransferAckState,
     parse_dropped_paths,
+    partial_path,
+    prepare_resume,
 )
+
+
+CHUNK = 1024
+
+
+class PartialResumeTests(unittest.TestCase):
+    """الملف الجزئي الذي يُستأنف منه نقل وارد (حادثة 2026-12-03)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.save_dir = self._tmp.name
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _leave_partial(self, transfer_id, nbytes):
+        path = partial_path(self.save_dir, transfer_id)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(b"A" * nbytes)
+        return path
+
+    def test_partial_left_by_another_file_with_same_name_is_not_resumed(self):
+        # video.mp4 بحجمين مختلفين = معرّفا نقل مختلفان من الهاتف
+        self._leave_partial("a2w-first-video", 3 * CHUNK)
+
+        offset = prepare_resume(partial_path(self.save_dir, "a2w-second-video"), 10 * CHUNK, CHUNK)
+
+        self.assertEqual(offset, 0)
+
+    def test_partial_cut_mid_chunk_resumes_from_last_whole_chunk(self):
+        # انقطع النقل وسط كتابة القطعة الثالثة
+        path = self._leave_partial("a2w-video", 2 * CHUNK + 300)
+
+        offset = prepare_resume(path, 10 * CHUNK, CHUNK)
+
+        self.assertEqual(offset, 2 * CHUNK)
+        self.assertEqual(os.path.getsize(path), 2 * CHUNK)
+
+    def test_partial_larger_than_the_file_is_discarded(self):
+        path = self._leave_partial("a2w-video", 12 * CHUNK)
+
+        offset = prepare_resume(path, 10 * CHUNK, CHUNK)
+
+        self.assertEqual(offset, 0)
+        self.assertFalse(os.path.exists(path))
+
+    def test_transfer_id_from_the_wire_cannot_escape_the_partial_folder(self):
+        partial_dir = os.path.realpath(os.path.dirname(partial_path(self.save_dir, "a2w-ok")))
+
+        for hostile in ("../../Windows/evil", "..\\..\\evil", "C:\\evil", "a/b", ""):
+            with self.subTest(transfer_id=hostile):
+                path = os.path.realpath(partial_path(self.save_dir, hostile))
+                self.assertEqual(os.path.dirname(path), partial_dir)
+
+        self.assertNotEqual(
+            partial_path(self.save_dir, "../x"),
+            partial_path(self.save_dir, "../y"),
+        )
 
 
 class DroppedPathParsingTests(unittest.TestCase):
