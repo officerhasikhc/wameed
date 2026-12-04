@@ -71,6 +71,16 @@ The outcome once the receiving peer has verified the content, not only the
 size. The only outcome that announces "file arrived".
 _Avoid_: saved, done, sent
 
+**Batch**:
+The files a user sends together in one go. Cancel applies to the whole batch:
+files already completed stay, the rest do not go. Shown as one notification.
+_Avoid_: job, group, session
+
+**Transfer Queue**:
+Batches waiting behind the active one on the same phone, sent one at a time in
+the order they arrived. A queued batch is in the Waiting state.
+_Avoid_: backlog, pending list
+
 **Confirmed Bytes**:
 The bytes the receiving peer confirms it wrote to disk. The only source of the
 progress number, identical on both peers.
