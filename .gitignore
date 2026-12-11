@@ -33,3 +33,7 @@ windows-receiver/dist/
 windows-receiver/installer/Output/
 windows-receiver/.pip-deps-hash
 release/*.exe
+
+# Wayfinder maps and tickets (local only: the repo is public)
+.scratch/
+__pycache__/

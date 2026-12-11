@@ -1,8 +1,52 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import os
 import re
 from typing import Any
+
+
+PARTIAL_DIR_NAME = ".wameed-partial"
+
+
+def partial_path(save_dir: str, transfer_id: str) -> str:
+    """مكان الملف الجزئي لنقل وارد: مفتاحه معرّف النقل لا اسم الملف.
+
+    يبقى داخل مجلد الحفظ نفسه كي يكون نقله إلى اسمه النهائي فوريًا (os.replace)
+    دون نسخ عبر الأقراص.
+    """
+    return os.path.join(save_dir, PARTIAL_DIR_NAME, f"{_safe_partial_key(transfer_id)}.part")
+
+
+_SAFE_KEY = re.compile(r"[A-Za-z0-9_-]{1,80}")
+
+
+def _safe_partial_key(transfer_id: str) -> str:
+    """المعرّف قادم من الشبكة: يُستعمل كما هو إن كان آمنًا، وإلا تُستعمل بصمته
+    (فلا يخرج عن المجلد، ولا يتصادم معرّفان مختلفان)."""
+    raw = str(transfer_id or "")
+    if _SAFE_KEY.fullmatch(raw):
+        return raw
+    return "x-" + hashlib.sha256(raw.encode("utf-8", errors="replace")).hexdigest()[:32]
+
+
+def prepare_resume(part_path: str, total_size: int, chunk_size: int) -> int:
+    """يجهّز الملف الجزئي للاستئناف ويرجع الموضع الذي يُكمل منه المرسل."""
+    if not os.path.exists(part_path):
+        return 0
+    size = os.path.getsize(part_path)
+    if total_size > 0 and size > total_size:
+        # أكبر من الملف نفسه: ليس بقية هذا النقل، فلا يُبنى عليه.
+        os.remove(part_path)
+        return 0
+    # المستقبِل يعدّ القطع، فلا بد أن يبدأ الاستئناف على حدّ قطعة كاملة؛
+    # بقايا قطعة نصف مكتوبة تُقصّ ويعيد المرسل إرسالها كاملة.
+    step = max(1, int(chunk_size))
+    aligned = (size // step) * step
+    if aligned != size:
+        os.truncate(part_path, aligned)
+    return aligned
 
 
 def parse_dropped_paths(drop_data: str) -> list[str]:

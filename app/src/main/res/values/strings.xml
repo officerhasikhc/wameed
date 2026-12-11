@@ -122,6 +122,7 @@
     <string name="status_saving_on_pc">جارٍ الإرسال&#8230;</string>
     <string name="status_waiting_for_pc_buffer">جارٍ الإرسال&#8230;</string>
     <string name="error_save_failed">فشل الحفظ على الكمبيوتر</string>
+    <string name="error_pc_not_ready">لم يؤكد الكمبيوتر أنه جاهز للاستقبال.\nحدّث وميض على الكمبيوتر ثم أعد الإرسال.</string>
     <string name="status_sent">تم الإرسال</string>
     <string name="error_connect_failed">تعذر الاتصال بالكمبيوتر. تأكد أن برنامج وميض يعمل على الكمبيوتر.</string>
     <string name="error_socket_timeout">انتهت مهلة الاتصال. الشبكة ضعيفة أو الكمبيوتر غير مستجيب.</string>
